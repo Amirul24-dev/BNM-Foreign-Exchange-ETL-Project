@@ -1,0 +1,14 @@
+{
+  "name": "bnm-fx-pipeline",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 4 },
+  "forwardPorts": [8080, 5433],
+  "portsAttributes": {
+    "8080": { "label": "Airflow UI" },
+    "5433": { "label": "Warehouse Postgres" }
+  },
+  "postCreateCommand": "echo AIRFLOW_UID=$(id -u) > .env && mkdir -p logs data && chmod -R 777 logs data && pip install pandas pyarrow psycopg2-binary pytest"
+}
