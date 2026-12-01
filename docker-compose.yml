@@ -1,0 +1,72 @@
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.10.5-python3.11
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Kuala_Lumpur
+    AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Asia/Kuala_Lumpur
+    AIRFLOW_CONN_WAREHOUSE_PG: postgresql://warehouse:warehouse@warehouse-db:5432/warehouse
+    PYTHONPATH: /opt/airflow
+    _PIP_ADDITIONAL_REQUIREMENTS: pyarrow
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./include:/opt/airflow/include
+    - ./data:/opt/airflow/data
+    - ./logs:/opt/airflow/logs
+  depends_on:
+    airflow-db: {condition: service_healthy}
+    warehouse-db: {condition: service_healthy}
+
+services:
+  airflow-db:                       # Airflow metadata only
+    image: postgres:16
+    environment: {POSTGRES_USER: airflow, POSTGRES_PASSWORD: airflow, POSTGRES_DB: airflow}
+    volumes: [airflow-db-data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "airflow"], interval: 5s, retries: 10}
+
+  warehouse-db:                     # the actual data warehouse (raw + mart)
+    image: postgres:16
+    environment: {POSTGRES_USER: warehouse, POSTGRES_PASSWORD: warehouse, POSTGRES_DB: warehouse}
+    ports: ["5433:5432"]
+    volumes: [warehouse-db-data:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "warehouse"], interval: 5s, retries: 10}
+
+  airflow-init:
+    <<: *airflow-common
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: airflow
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports: ["8080:8080"]
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init: {condition: service_completed_successfully}
+  
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports: ["5050:80"]
+    volumes: [pgadmin-data:/var/lib/pgadmin]
+    depends_on:
+      warehouse-db: {condition: service_healthy}
+
+volumes:
+  airflow-db-data:
+  warehouse-db-data:
+  pgadmin-data:
